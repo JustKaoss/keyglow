@@ -177,9 +177,13 @@ function prepare() {
   lo = Math.max(21, a); hi = Math.min(108, b);
   layout();
   buildGroups();
+  if (stepMode) { stepIdx = clamp(stepIdx, 0, Math.max(0, groups.length - 1)); showStep(false); }
   renderSheet();
   $('#tEnd').textContent = fmt(dur);
-  lastHud = { R: '', L: '' }; prevActive = new Set();
+  const fixed = song.notes.length && song.notes.every(n => n.h);
+  $('#split').disabled = fixed;
+  $('#splitNote').textContent = fixed ? 'This song already says which hand plays each note.' : 'Notes from this key up are right hand.';
+  lastHud = { R: [], L: [] }; prevActive = new Set();
 }
 function buildGroups() {
   groups = []; let cur = null;
@@ -191,7 +195,7 @@ function buildGroups() {
 }
 
 /* ---------- playback engine ---------- */
-const P = { playing: false, pos: 0, speed: +S.speed || 1, clock: 'audio', ctxStart: 0, songStart: 0, sched: 0, vLast: -1, vWall: 0, vOut: 0 };
+const P = { playing: false, pos: 0, speed: +S.speed || 1, clock: 'audio', ctxStart: 0, songStart: 0, sched: 0, vLast: -1, vWall: 0, vOut: 0, vTarget: null, cmdAt: 0, tok: 0, starting: false };
 const dock = { p: null, ready: false, id: null };
 const videoSound = () => song.video && (S.sound === 'video' || S.sound === 'both');
 const synthOn = () => S.sound === 'piano' || S.sound === 'both' || (S.sound === 'video' && P.clock !== 'video');
@@ -199,45 +203,77 @@ const synthOn = () => S.sound === 'piano' || S.sound === 'both' || (S.sound === 
 function curTime() {
   if (!P.playing) return P.pos;
   if (P.clock === 'video' && dock.ready) {
-    const vt = dock.p.getCurrentTime(), now = performance.now();
+    const now = performance.now(), vt = dock.p.getCurrentTime(), st = dock.p.getPlayerState();
+    // right after a seek the player still reports the old time: hold the target until it catches up
+    if (P.vTarget !== null) {
+      if ((st === 1 && Math.abs(vt - song.video.start - P.vTarget) < 0.75) || now - P.cmdAt > 5000) { P.vTarget = null; P.vLast = -1; }
+      else return P.vTarget;
+    }
     if (vt !== P.vLast) { P.vLast = vt; P.vWall = now; }
-    const extra = dock.p.getPlayerState() === 1 ? Math.min(0.35, (now - P.vWall) / 1000 * P.speed) : 0;
+    const extra = st === 1 ? Math.min(0.6, (now - P.vWall) / 1000 * P.speed) : 0;
     let t = vt + extra - song.video.start;
-    if (t < P.vOut && P.vOut - t < 0.35) t = P.vOut;
+    if (t < P.vOut && P.vOut - t < 0.4) t = P.vOut;
     P.vOut = t;
     return t;
   }
   return P.songStart + (piano.ctx.currentTime - P.ctxStart) * P.speed;
 }
 function setPlayIcon() {
-  $('#playIcon').innerHTML = P.playing ? '<path d="M6 4h4v16H6zM14 4h4v16h-4z"/>' : '<path d="M7 4v16l13-8z"/>';
-  $('#btnPlay').setAttribute('aria-label', P.playing ? 'Pause' : 'Play');
+  const on = P.playing || P.starting;
+  $('#playIcon').innerHTML = on ? '<path d="M6 4h4v16H6zM14 4h4v16h-4z"/>' : '<path d="M7 4v16l13-8z"/>';
+  $('#btnPlay').setAttribute('aria-label', on ? 'Pause' : 'Play');
 }
-function play() {
-  if (!notes.length) return;
-  if (stepMode) setStep(false);
-  piano.ensure();
-  if (P.pos >= dur - 0.05) P.pos = 0;
-  P.clock = 'audio';
-  if (videoSound()) {
-    if (dock.ready) {
-      dock.p.seekTo(Math.max(0, song.video.start + P.pos), true);
-      dock.p.setPlaybackRate(P.speed);
-      dock.p.playVideo();
-      P.clock = 'video'; P.vLast = -1; P.vOut = P.pos;
-    } else toast('The video is still loading, so you will hear the piano sound for now.');
-  }
-  P.playing = true;
+function startClock() {
+  P.playing = true; P.starting = false;
   P.ctxStart = piano.ctx.currentTime + 0.06; P.songStart = P.pos;
   P.sched = firstIdx(P.pos);
   setPlayIcon();
 }
+function play() {
+  if (!notes.length || P.playing || P.starting) return;
+  if (stepMode) setStep(false);
+  piano.ensure();
+  $('#rotateHint').hidden = true;
+  if (P.pos >= dur - 0.05) P.pos = 0;
+  P.clock = 'audio';
+  if (videoSound()) {
+    if (dock.ready) {
+      const target = Math.max(0, song.video.start + P.pos);
+      P.cmdAt = performance.now();
+      dock.p.seekTo(target, true);
+      dock.p.setPlaybackRate(P.speed);
+      dock.p.playVideo();
+      P.clock = 'video'; P.vLast = -1; P.pos = target - song.video.start; P.vOut = P.pos; P.vTarget = P.pos;
+    } else toast('The video is still loading, so you will hear the piano sound for now.');
+  }
+  // first play: wait for the piano samples so the opening notes aren't silent
+  if (P.clock === 'audio' && S.sound !== 'mute' && !piano.bufs.length) {
+    P.starting = true; setPlayIcon();
+    const tok = ++P.tok;
+    piano.ready.then(() => { if (tok === P.tok && P.starting) startClock(); });
+    return;
+  }
+  startClock();
+}
 function pause() {
   if (P.playing) P.pos = clamp(curTime(), 0, dur);
-  P.playing = false;
+  P.playing = false; P.starting = false; P.tok++;
   piano.stopAll();
-  if (dock.ready && dock.p.getPlayerState() === 1) dock.p.pauseVideo();
+  if (dock.ready && [1, 3].includes(dock.p.getPlayerState())) { P.cmdAt = performance.now(); dock.p.pauseVideo(); }
   setPlayIcon();
+}
+// The small video can also be tapped directly: follow it.
+function onDockState(e) {
+  if (!videoSound() || stepMode) return;
+  const mine = performance.now() - P.cmdAt < 1200;
+  if (e.data === 1 && !P.playing && !P.starting && !mine) {
+    piano.ensure();
+    P.clock = 'video'; P.vTarget = null; P.vLast = -1;
+    P.pos = clamp(dock.p.getCurrentTime() - song.video.start, 0, dur); P.vOut = P.pos;
+    startClock();
+  } else if (e.data === 2 && P.playing && P.clock === 'video' && !mine) {
+    P.pos = clamp(curTime(), 0, dur); P.playing = false; piano.stopAll(); setPlayIcon();
+  } else if (e.data === 0 && P.playing && P.clock === 'video') pause();
 }
 function seek(t) {
   const was = P.playing;
@@ -256,7 +292,7 @@ function setSpeed(v) {
 function schedule() {
   if (!P.playing) return;
   const t = curTime();
-  if (t >= dur + 0.5) {
+  if (t >= dur + 0.5 || (P.clock === 'video' && dock.ready && P.vTarget === null && dock.p.getPlayerState() === 0)) {
     if (S.loop) { seek(0); return; }
     pause(); P.pos = dur; return;
   }
@@ -282,7 +318,11 @@ async function setupDock() {
   if (!dock.p) {
     dock.p = new YT.Player('dockYT', {
       videoId: id, playerVars: { playsinline: 1, rel: 0, controls: 0, disablekb: 1, modestbranding: 1 },
-      events: { onReady: () => { dock.ready = true; dock.id = id; }, onError: () => toast('This video can\'t play inside Keyglow. Switch Sound to Piano.') },
+      events: {
+        onReady: () => { dock.ready = true; dock.id = id; if (song.video && song.video.id !== id) { dock.p.cueVideoById(song.video.id); dock.id = song.video.id; } },
+        onStateChange: onDockState,
+        onError: () => toast('This video can\'t play inside Keyglow. Switch Sound to Piano.'),
+      },
     });
   } else if (dock.ready && dock.id !== id) { dock.p.cueVideoById(id); dock.id = id; }
 }
@@ -322,7 +362,7 @@ function rr(g, x, y, w, h, r) {
   g.lineTo(x, y + r); g.quadraticCurveTo(x, y, x + r, y); g.closePath();
 }
 
-let parts = [], prevActive = new Set(), lastHud = { R: '', L: '' }, lastFrame = performance.now();
+let parts = [], prevActive = new Set(), lastHud = { R: [], L: [] }, lastFrame = performance.now();
 function activeAt(t) {
   const list = [];
   if (stepMode) return groups[stepIdx] ? groups[stepIdx].notes.slice() : list;
@@ -342,11 +382,12 @@ function burst(n, y) {
 function updateHud(list) {
   const fresh = list.filter(n => !prevActive.has(n));
   for (const h of ['R', 'L']) {
-    if (fresh.some(n => n.H === h)) lastHud[h] = list.filter(n => n.H === h).sort((a, b) => b.m - a.m).map(n => nm(n.m, S.names)).join(' ');
+    if (stepMode || fresh.some(n => n.H === h)) lastHud[h] = list.filter(n => n.H === h).map(n => n.m).sort((a, b) => b - a);
   }
+  const txt = h => lastHud[h].map(m => nm(m, S.names)).join(' ');
   const html = S.names === 'off' ? '' :
-    (lastHud.R ? `<div class="now"><small>Right</small><span class="r">${esc(lastHud.R)}</span></div>` : '') +
-    (lastHud.L ? `<div class="now"><small>Left</small><span class="l">${esc(lastHud.L)}</span></div>` : '');
+    (lastHud.R.length ? `<div class="now"><small>Right</small><span class="r">${esc(txt('R'))}</span></div>` : '') +
+    (lastHud.L.length ? `<div class="now"><small>Left</small><span class="l">${esc(txt('L'))}</span></div>` : '');
   const hud = $('#hud');
   if (hud.innerHTML !== html) hud.innerHTML = html;
 }
@@ -559,6 +600,7 @@ function setView(v) {
   for (const id of ['stage', 'sheet', 'newView']) $('#' + id).hidden = id !== v;
   document.querySelectorAll('.tabs [data-view]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.view === v)));
   $('.barwrap').hidden = v === 'newView';
+  if (v !== 'newView' && !rec.active && cap.ready && cap.p.getPlayerState() === 1) cap.p.pauseVideo();
   $('#more').hidden = true;
   if (v === 'sheet') sheetOn = -1;
 }
@@ -613,8 +655,10 @@ function toNotes(raw, sens) {
 const cap = { p: null, ready: false, id: null, title: '' };
 const rec = { active: false };
 const MAXSEC = 600;
+let working = false;
+const isBusy = () => { if (rec.active || working) { toast('Keyglow is still working on the current song. Wait for it or press Cancel.'); return true; } return false; };
 const busy = $('#busy');
-function showBusy(html) { busy.hidden = false; busy.innerHTML = html; busy.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'nearest' }); }
+function showBusy(html) { busy.hidden = false; busy.innerHTML = html; busy.scrollIntoView({ block: 'center' }); }
 function busyError(msg) { showBusy(`<p class="err" style="margin:0">${esc(msg)}</p>`); }
 function capTitle() { try { const d = cap.p.getVideoData(); if (d && d.title) cap.title = d.title; } catch (e) {} }
 
@@ -630,7 +674,7 @@ $('#urlForm').addEventListener('submit', async e => {
   cap.p = new YT.Player('capYT', {
     videoId: id, playerVars: { playsinline: 1, rel: 0, modestbranding: 1 },
     events: {
-      onReady: () => { cap.ready = true; capTitle(); },
+      onReady: () => { cap.ready = true; if (cap.p.getVideoData().video_id !== cap.id) cap.p.cueVideoById(cap.id); capTitle(); },
       onStateChange: ev => {
         capTitle();
         if (ev.data === 1 && rec.active && !rec.video && rec.kind !== 'file') {
@@ -644,7 +688,7 @@ $('#urlForm').addEventListener('submit', async e => {
 });
 
 async function startCapture(kind) {
-  if (rec.active) return;
+  if (isBusy()) return;
   let stream;
   try {
     if (kind === 'tab') {
@@ -685,12 +729,16 @@ async function startCapture(kind) {
   };
   stream.getTracks().forEach(t => (t.onended = () => { if (rec.active) finishRecording(); }));
   showBusy(`<div class="busy"><div class="rec-row"><span class="dot" aria-hidden="true"></span><span class="big" id="recTime">0:00</span><div class="meter" aria-label="Sound level"><i id="recLvl"></i></div></div>
-    <p class="msg" id="recMsg" style="margin:0">${kind === 'tab' ? 'Listening to the video. Keyglow stops by itself when the video ends.' : 'Listening through the microphone. Play the video out loud near your device.'}</p>
+    <p class="msg" id="recMsg" style="margin:0">${kind === 'tab' ? 'Listening to the video. If it doesn\'t start by itself, press play on it. Keyglow stops when the video ends.' : 'Listening through the microphone. Play the video out loud near your device (press play on it if it doesn\'t start).'}</p>
     <div class="rec-row"><button class="btn primary" id="recStop">Stop and make notes</button><button class="btn ghost" id="recCancel">Cancel</button></div></div>`);
   $('#recStop').onclick = () => finishRecording();
   $('#recCancel').onclick = () => finishRecording(true);
   if (cap.ready && cap.id) {
-    try { if (cap.p.getPlayerState() === 0) cap.p.seekTo(0, true); cap.p.playVideo(); } catch (e) {}
+    try {
+      const st = cap.p.getPlayerState();
+      if (st === 1) rec.video = { id: cap.id, start: r3(cap.p.getCurrentTime()) };
+      else { if (st === 0) cap.p.seekTo(0, true); cap.p.playVideo(); }
+    } catch (e) {}
   }
   rec.timer = setInterval(() => {
     const secs = rec.len / rec.sr;
@@ -736,6 +784,10 @@ async function resample(buf) {
 }
 
 async function transcribe(audio, meta) {
+  working = true;
+  try { await transcribeInner(audio, meta); } finally { working = false; }
+}
+async function transcribeInner(audio, meta) {
   let peak = 0; for (let i = 0; i < audio.length; i++) { const v = Math.abs(audio[i]); if (v > peak) peak = v; }
   if (peak < 0.002) { busyError('The recording is silent, so there were no notes to find. Check the video was playing and try again.'); return; }
   const gain = Math.min(30, 0.9 / peak); for (let i = 0; i < audio.length; i++) audio[i] *= gain;
@@ -769,8 +821,8 @@ async function transcribe(audio, meta) {
 
 $('#wTab').addEventListener('click', () => startCapture('tab'));
 $('#wMic').addEventListener('click', () => startCapture('mic'));
-$('#wFile').addEventListener('click', () => $('#fileIn').click());
-$('#wMidi').addEventListener('click', () => $('#midiIn').click());
+$('#wFile').addEventListener('click', () => { if (!isBusy()) $('#fileIn').click(); });
+$('#wMidi').addEventListener('click', () => { if (!isBusy()) $('#midiIn').click(); });
 if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia || /iPhone|iPad|Android/i.test(navigator.userAgent)) {
   $('#wTab').disabled = true;
   $('#wTab').querySelector('small').textContent = 'Needs Chrome or Edge on a computer. On a phone, use the microphone or upload a screen recording.';
@@ -872,8 +924,8 @@ scrub.addEventListener('input', () => {
 scrub.addEventListener('change', () => { if (!stepMode) seek((+scrub.value / 1000) * dur); scrubbing = false; });
 const bindSel = (id, key, fn) => { const el = $(id); el.value = String(S[key]); el.addEventListener('change', () => { S[key] = el.value; saveS(); fn && fn(el.value); el.blur(); }); };
 bindSel('#speed', 'speed', v => setSpeed(+v));
-bindSel('#hands', 'hands', () => { const t = stepMode && groups[stepIdx] ? groups[stepIdx].t : P.pos; buildGroups(); if (stepMode) { stepIdx = Math.max(0, groups.findIndex(g => g.t >= t - 0.01)); showStep(false); } lastHud = { R: '', L: '' }; });
-bindSel('#names', 'names', () => { lastHud = { R: '', L: '' }; renderSheet(); });
+bindSel('#hands', 'hands', () => { const t = stepMode && groups[stepIdx] ? groups[stepIdx].t : P.pos; buildGroups(); if (stepMode) { stepIdx = Math.max(0, groups.findIndex(g => g.t >= t - 0.01)); showStep(false); } lastHud = { R: [], L: [] }; });
+bindSel('#names', 'names', () => renderSheet());
 bindSel('#sound', 'sound', () => { const was = P.playing; if (was) pause(); setupDock(); if (was) play(); });
 $('#btnStep').addEventListener('click', () => setStep(!stepMode));
 $('#stepNext').addEventListener('click', () => stepBy(1));
@@ -926,12 +978,16 @@ $('#btnMidiOut').addEventListener('click', () => {
 $('#btnPrint').addEventListener('click', () => { setView('sheet'); setTimeout(() => window.print(), 150); });
 
 document.addEventListener('keydown', e => {
-  if (e.target.closest('input:not([type=range]),select,textarea,dialog') || e.metaKey || e.ctrlKey || e.altKey || view === 'newView') return;
+  const tg = e.target instanceof Element ? e.target : document.body;
+  if (tg.closest('button') && (e.key === ' ' || e.key === 'Enter')) return; // the button clicks itself
+  if (tg.closest('input:not([type=range]),select,textarea,dialog') || e.metaKey || e.ctrlKey || e.altKey || view === 'newView') return;
   if (e.key === ' ' || e.key === 'k') { e.preventDefault(); if (stepMode) stepBy(1); else (P.playing ? pause() : play()); }
   else if (e.key === 'ArrowRight') { e.preventDefault(); stepMode ? stepBy(1) : seek(curTime() + 5); }
   else if (e.key === 'ArrowLeft') { e.preventDefault(); stepMode ? stepBy(-1) : seek(curTime() - 5); }
   else if (e.key === 'Escape') $('#more').hidden = true;
 });
+
+document.addEventListener('pointerdown', () => piano.ensure(), { once: true, capture: true });
 
 /* ---------- start ---------- */
 (async () => {
@@ -939,4 +995,4 @@ document.addEventListener('keydown', e => {
   if (S.lastId && S.lastId !== 'demo') { const x = await DB.get(S.lastId).catch(() => null); if (x) s = x; }
   loadSong(s);
 })();
-window.__keyglow = { toNotes, get song() { return song; } };
+window.__keyglow = { toNotes, P, S, curTime, get song() { return song; }, get notes() { return notes; }, get groups() { return groups; }, get stepIdx() { return stepIdx; }, get dock() { return dock; }, get piano() { return piano; }, get range() { return [lo, hi]; }, drawAt(t) { draw(t, activeAt(t)); } };
