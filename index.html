@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Keyglow – piano videos into notes</title>
+<meta name="description" content="Turn piano videos into falling notes with every note named. No sheet music reading needed.">
+<meta name="theme-color" content="#090a12">
+<link rel="manifest" href="site.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/*
+VOICE: a playful practice tool that feels like a night-time recital, never a classroom.
+IDEA: the "magic piano" video — glowing notes rain onto a keyboard and every note wears its name.
+PICTURE: the live falling-notes stage itself, filling the screen, with a letter-name note sheet beside it.
+COLOUR and TYPE: ink-black stage, aqua right hand, coral left hand; Outfit throughout, heavy for names.
+LAYOUT: header, full-bleed stage, one control bar; the "new song" screen is a calm two-column card that stacks on phones.
+*/
+:root{--bg:#090a12;--panel:#12131f;--panel2:#1a1c2c;--line:#2a2d45;--ink:#eef0ff;--muted:#a3a8cc;--rh:#46e0ff;--lh:#ff8f5a;--ok:#7dffb0;--bad:#ff6b7d;color-scheme:dark;
+  --safe-t:env(safe-area-inset-top,0px);--safe-b:env(safe-area-inset-bottom,0px);--safe-l:env(safe-area-inset-left,0px);--safe-r:env(safe-area-inset-right,0px)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Outfit,system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--rh);outline-offset:2px}
+.app{display:grid;grid-template-rows:auto auto 1fr auto;height:100vh;height:100dvh;padding:var(--safe-t) var(--safe-r) 0 var(--safe-l)}
+/* header */
+.top{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);background:linear-gradient(#0e0f1a,#0b0c15)}
+.brand{display:flex;align-items:center;gap:8px;font-weight:800;font-size:20px;letter-spacing:-.01em;white-space:nowrap}
+.brand svg{width:28px;height:28px}
+.title{flex:1;display:flex;min-width:60px}
+.title input{width:100%;background:transparent;border:1px solid transparent;border-radius:10px;padding:8px 10px;font-weight:600;font-size:16px;text-overflow:ellipsis}
+.title input:hover{border-color:var(--line)}.title input:focus{border-color:var(--rh);outline:none;background:var(--panel)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);font-weight:600;white-space:nowrap}
+.btn:hover{border-color:#41456a}
+.btn.primary{background:var(--rh);border-color:var(--rh);color:#04202a}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.ghost{background:transparent}
+.btn.small{min-height:36px;padding:0 12px;font-size:14px}
+.btn svg{width:18px;height:18px;flex:none}
+.icon{width:44px;padding:0}
+/* tabs */
+.tabs{display:flex;gap:4px;padding:6px 14px 0;border-bottom:1px solid var(--line);background:#0b0c15}
+.tabs button{background:none;border:0;border-bottom:3px solid transparent;padding:8px 12px 9px;font-weight:600;color:var(--muted);min-height:40px}
+.tabs button[aria-selected=true]{color:var(--ink);border-color:var(--rh)}
+.tabs .spacer{flex:1}
+.hint{align-self:center;font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* views */
+.views{position:relative;overflow:hidden}
+.view{position:absolute;inset:0}
+.view[hidden]{display:none}
+#stage{background:radial-gradient(120% 80% at 50% 0%,#151735 0%,#090a12 60%)}
+#cv{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#hud{position:absolute;left:14px;top:12px;display:flex;flex-direction:column;gap:6px;pointer-events:none}
+.now{display:flex;align-items:center;gap:8px;font-weight:800;font-size:clamp(20px,3.4vw,34px);line-height:1;text-shadow:0 2px 14px rgba(0,0,0,.6)}
+.now small{font-size:12px;font-weight:600;color:var(--muted);text-transform:none;width:44px}
+.now .r{color:var(--rh)}.now .l{color:var(--lh)}
+#stepCard{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:rgba(18,19,31,.92);border:1px solid var(--line);border-radius:16px;padding:10px 14px;display:flex;align-items:center;gap:10px;backdrop-filter:blur(6px)}
+#stepCard[hidden]{display:none}
+#stepCard .count{font-size:13px;color:var(--muted);white-space:nowrap}
+#vidDock{position:absolute;right:12px;top:12px;width:min(300px,42%);aspect-ratio:16/9;border-radius:12px;overflow:hidden;border:1px solid var(--line);background:#000;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+#vidDock[hidden]{display:none}
+#vidDock iframe,#vidDock>div{width:100%;height:100%;display:block}
+.rotate{position:absolute;left:50%;bottom:calc(var(--kb,120px) + 12px);transform:translateX(-50%);font-size:13px;color:var(--muted);background:rgba(18,19,31,.85);padding:6px 12px;border-radius:999px;white-space:nowrap;pointer-events:none}
+.rotate[hidden]{display:none}
+@media (orientation:landscape),(min-width:700px){.rotate{display:none}}
+/* sheet */
+#sheet{overflow:auto;padding:18px max(4vw,14px) 40px;background:#0d0e18}
+.sheet-head{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:baseline;margin-bottom:14px}
+.sheet-head h2{margin:0;font-size:24px;line-height:1.1}
+.legend{display:flex;gap:14px;font-size:14px;color:var(--muted);flex-wrap:wrap}
+.legend b{display:inline-block;width:12px;height:12px;border-radius:4px;margin-right:6px;vertical-align:-1px}
+.lane-key{font-size:13px;color:var(--muted);margin:-6px 0 14px}
+.flow{display:flex;flex-wrap:wrap;gap:14px 4px;align-items:stretch}
+.ev{display:grid;grid-template-rows:1fr 1fr;gap:3px;min-width:44px;padding:4px 3px;border-radius:10px;border:1px solid transparent;background:none;text-align:center;cursor:pointer}
+.ev:hover{background:var(--panel)}
+.ev.on{background:var(--panel2);border-color:var(--rh)}
+.ev .r,.ev .l{display:flex;flex-direction:column;justify-content:flex-end;gap:2px;min-height:30px}
+.ev .l{justify-content:flex-start;border-top:1px dashed #2c2f4a;padding-top:3px}
+.ev span{display:block;border-radius:7px;padding:2px 5px;font-weight:700;font-size:17px;line-height:1.25;white-space:nowrap}
+.ev .r span{background:rgba(70,224,255,.14);color:var(--rh)}
+.ev .l span{background:rgba(255,143,90,.14);color:var(--lh)}
+.ev sub{font-size:11px;font-weight:600;opacity:.75;vertical-align:-2px;margin-left:1px}
+.gap{width:18px}
+.mark{flex-basis:100%;font-size:12px;color:var(--muted);border-top:1px solid var(--line);padding-top:4px;margin-top:6px}
+/* bottom bar */
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 14px calc(10px + var(--safe-b));border-top:1px solid var(--line);background:#0e0f1a}
+.transport{display:flex;align-items:center;gap:8px;flex:1 1 420px}
+.play{width:52px;height:52px;border-radius:50%;border:0;background:var(--rh);color:#04202a;display:grid;place-items:center;flex:none}
+.play svg{width:24px;height:24px}
+.time{font-variant-numeric:tabular-nums;font-size:14px;color:var(--muted);white-space:nowrap;min-width:38px;text-align:center}
+input[type=range]{flex:1;accent-color:var(--rh);height:44px;min-width:80px}
+.opts{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.field{display:flex;flex-direction:column;font-size:11px;color:var(--muted);gap:1px}
+.field select{min-height:38px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);padding:0 8px;font-size:15px}
+.toggle[aria-pressed=true]{background:rgba(70,224,255,.15);border-color:var(--rh);color:var(--rh)}
+#more{position:absolute;right:12px;bottom:calc(100% + 8px);width:min(340px,calc(100vw - 24px));background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:14px;box-shadow:0 20px 50px rgba(0,0,0,.55);z-index:5}
+#more[hidden]{display:none}
+#more label{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:14px}
+#more .row{display:flex;gap:8px;flex-wrap:wrap}
+#more .sub{font-weight:400;color:var(--muted);font-size:13px}
+.barwrap{position:relative}
+/* new song view */
+#newView{overflow:auto;padding:22px max(4vw,14px) 40px;background:#0d0e18}
+.new{max-width:1180px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:22px}
+.new h2{grid-column:1/-1;margin:0;font-size:clamp(26px,4vw,40px);line-height:1.08;text-wrap:balance}
+.new h2 + p{grid-column:1/-1;margin:-12px 0 0;color:var(--muted);max-width:64ch}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px}
+.card h3{margin:0 0 10px;font-size:18px}
+.urlrow{display:flex;gap:8px}
+.urlrow input{flex:1;min-height:46px;border-radius:12px;border:1px solid var(--line);background:#0c0d17;padding:0 14px;font-size:16px}
+.vid{margin-top:12px;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:#05060b;border:1px solid var(--line);display:grid;place-items:center;color:var(--muted);text-align:center;padding:0}
+.vid iframe,.vid>div{width:100%;height:100%;display:block}
+#capYT:not(iframe){display:grid;place-items:center}
+.opts>*{flex:none}
+.ways{display:grid;gap:10px}
+.way{display:grid;grid-template-columns:44px 1fr;gap:4px 12px;align-items:center;text-align:left;padding:14px;border-radius:14px;border:1px solid var(--line);background:var(--panel2);width:100%}
+.way:hover{border-color:var(--rh)}
+.way:disabled{opacity:.45;cursor:not-allowed}
+.way .ic{grid-row:span 2;width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:rgba(70,224,255,.12);color:var(--rh)}
+.way .ic svg{width:22px;height:22px}
+.way b{font-size:16px}.way small{color:var(--muted);font-size:14px;line-height:1.35}
+.tag{display:inline-block;font-size:11px;font-weight:700;background:var(--rh);color:#04202a;border-radius:6px;padding:1px 6px;margin-left:6px;vertical-align:2px}
+.tips{color:var(--muted);font-size:14px;margin:12px 0 0;padding-left:18px}
+.tips li{margin:4px 0}
+#busy{grid-column:1/-1}
+#busy[hidden]{display:none}
+.busy{display:flex;flex-direction:column;gap:12px}
+.rec-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.dot{width:14px;height:14px;border-radius:50%;background:var(--bad);box-shadow:0 0 0 0 rgba(255,107,125,.6);animation:pulse 1.4s infinite}
+@keyframes pulse{70%{box-shadow:0 0 0 12px rgba(255,107,125,0)}100%{box-shadow:0 0 0 0 rgba(255,107,125,0)}}
+.big{font-size:32px;font-weight:800;font-variant-numeric:tabular-nums}
+.meter,.prog{height:12px;border-radius:999px;background:#0c0d17;border:1px solid var(--line);overflow:hidden;flex:1;min-width:120px}
+.meter i,.prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--rh),var(--ok));transition:width .15s}
+.msg{color:var(--muted)}
+.err{color:var(--bad)}
+/* library dialog */
+dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:18px;padding:0;width:min(560px,calc(100vw - 24px));max-height:min(80vh,700px)}
+dialog::backdrop{background:rgba(4,5,10,.7)}
+.dlg-head{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--line)}
+.dlg-head h3{margin:0;font-size:20px}
+.songs{list-style:none;margin:0;padding:8px;overflow:auto;max-height:calc(min(80vh,700px) - 70px)}
+.songs li{display:flex;align-items:center;gap:10px;padding:8px;border-radius:12px}
+.songs li:hover{background:var(--panel2)}
+.songs .open{flex:1;text-align:left;background:none;border:0;padding:6px;display:flex;flex-direction:column;min-height:44px}
+.songs .open b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.songs .open small{color:var(--muted)}
+.songs .cur b{color:var(--rh)}
+.empty{padding:20px;color:var(--muted)}
+#toast{position:fixed;left:50%;bottom:calc(110px + var(--safe-b));transform:translateX(-50%);background:#1f2238;border:1px solid var(--line);padding:10px 16px;border-radius:12px;max-width:calc(100vw - 32px);z-index:20;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+#toast[hidden]{display:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media (max-width:760px){
+  .new{grid-template-columns:minmax(0,1fr)}
+  .brand span{display:none}
+  .top .btn .lbl{display:none}
+  .top .btn{padding:0 12px}
+  .transport{flex-basis:100%}
+  .opts{width:100%}
+  .field select{font-size:14px}
+  .hint{display:none}
+}
+@media (max-height:500px) and (orientation:landscape){
+  .top{padding:3px 12px;gap:8px}.top .btn{min-height:38px}.brand span{display:none}.title input{padding:5px 8px}
+  .tabs{padding-top:0}.tabs button{min-height:32px;padding:3px 10px 4px}.hint{display:none}
+  .bar{flex-wrap:nowrap;gap:8px;padding-top:5px;padding-bottom:calc(5px + var(--safe-b))}
+  .transport{flex:1 1 auto;gap:6px}.opts{flex:0 1 auto;flex-wrap:nowrap;overflow-x:auto;max-width:56%}
+  .field{font-size:0;gap:0}.field select{min-height:38px}
+  .play{width:42px;height:42px}.play svg{width:20px;height:20px}
+  #btnRestart{display:none}
+}
+@media print{
+  body{overflow:visible;background:#fff;color:#000}
+  .app{display:block;height:auto}
+  .top,.tabs,.bar,#stage,#newView,#toast{display:none!important}
+  .views{overflow:visible}.view{position:static}
+  #sheet{display:block!important;background:#fff;padding:0;overflow:visible}
+  .sheet-head h2{color:#000}.legend,.lane-key,.mark{color:#444}
+  .ev{break-inside:avoid}.ev .r span{background:#e3f7fd;color:#035d75}.ev .l span{background:#ffeadf;color:#8a3007}
+  .ev.on{border-color:transparent;background:none}
+}
+@media (prefers-reduced-motion:reduce){.dot{animation:none}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="4" width="6" height="14" rx="3" fill="#46e0ff"/><rect x="13" y="1" width="6" height="11" rx="3" fill="#ff8f5a"/><rect x="23" y="7" width="6" height="12" rx="3" fill="#46e0ff"/><rect x="2" y="21" width="28" height="9" rx="2" fill="#eef0ff"/><path d="M9.5 21v9M16 21v9M22.5 21v9" stroke="#090a12" stroke-width="1.4"/><rect x="7.6" y="21" width="3.8" height="5" fill="#090a12"/><rect x="20.6" y="21" width="3.8" height="5" fill="#090a12"/></svg><span>Keyglow</span></div>
+    <div class="title"><input id="songTitle" aria-label="Song name" value="Für Elise (demo)" spellcheck="false"></div>
+    <button class="btn ghost" id="btnLib" title="My songs" aria-label="My songs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg><span class="lbl">My songs</span></button>
+    <button class="btn primary" id="btnNew" aria-label="New song"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span class="lbl">New song</span></button>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-view="stage" aria-selected="true">Magic piano</button>
+    <button role="tab" data-view="sheet" aria-selected="false">Note sheet</button>
+    <span class="spacer"></span>
+    <span class="hint" id="hint">Space = play/pause · ← → = skip</span>
+  </nav>
+
+  <div class="views">
+    <section class="view" id="stage" aria-label="Falling notes piano">
+      <canvas id="cv"></canvas>
+      <div id="hud" aria-live="polite"></div>
+      <div id="stepCard" hidden>
+        <button class="btn small" id="stepPrev" aria-label="Previous note">◀ Back</button>
+        <span class="count" id="stepCount">1 / 1</span>
+        <button class="btn small primary" id="stepNext" aria-label="Next note">Next ▶</button>
+      </div>
+      <div id="vidDock" hidden><div id="dockYT"></div></div>
+      <div class="rotate" id="rotateHint">Turn your phone sideways for bigger keys</div>
+    </section>
+
+    <section class="view" id="sheet" hidden aria-label="Note sheet"></section>
+
+    <section class="view" id="newView" hidden aria-label="New song">
+      <div class="new">
+        <h2>Turn a piano video into notes you can read</h2>
+        <p>Keyglow listens to the piano, finds every note, and shows it falling onto a keyboard with its name on it. Everything runs on your device.</p>
+        <div class="card">
+          <h3>1. Paste a YouTube link</h3>
+          <form class="urlrow" id="urlForm">
+            <input id="url" inputmode="url" autocomplete="off" placeholder="https://youtube.com/watch?v=…" aria-label="YouTube link">
+            <button class="btn" type="submit">Load</button>
+          </form>
+          <div class="vid" id="capBox"><div id="capYT">The video shows up here</div></div>
+          <ul class="tips">
+            <li>Solo piano videos work best: covers, tutorials, "Synthesia" style videos.</li>
+            <li>Singing, drums or a band make the notes messier.</li>
+            <li>You can stop early to grab just the part you want.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>2. Pick how Keyglow listens</h3>
+          <div class="ways">
+            <button class="way" id="wTab"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg></span><b>Capture the video's sound <span class="tag">Best</span></b><small>Computer with Chrome or Edge. Pick "This tab" and keep "Share tab audio" on. Hears the video perfectly.</small></button>
+            <button class="way" id="wMic"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></span><b>Listen with the microphone</b><small>Any phone or tablet. Play the video out loud (from this or another device) in a quiet room.</small></button>
+            <button class="way" id="wFile"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg></span><b>Upload an audio or video file</b><small>MP3, M4A, WAV, MP4 or a screen recording of the video (great on iPhone and Android).</small></button>
+            <button class="way" id="wMidi"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4h16v16H4zM9 4v9M15 4v9M12 4v16"/></svg></span><b>Open a MIDI file</b><small>Many tutorial videos link one in the description. Gives perfect notes.</small></button>
+          </div>
+          <input type="file" id="fileIn" accept="audio/*,video/*,.mp3,.m4a,.wav,.mp4,.mov,.webm,.ogg,.flac,.aac" hidden>
+          <input type="file" id="midiIn" accept=".mid,.midi,audio/midi,audio/x-midi" hidden>
+        </div>
+        <div class="card" id="busy" hidden></div>
+      </div>
+    </section>
+  </div>
+
+  <div class="barwrap">
+    <footer class="bar">
+      <div class="transport">
+        <button class="btn icon ghost" id="btnRestart" aria-label="Back to start"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
+        <button class="play" id="btnPlay" aria-label="Play"><svg viewBox="0 0 24 24" fill="currentColor" id="playIcon"><path d="M7 4v16l13-8z"/></svg></button>
+        <span class="time" id="tNow">0:00</span>
+        <input type="range" id="scrub" min="0" max="1000" value="0" step="1" aria-label="Position in song">
+        <span class="time" id="tEnd">0:00</span>
+      </div>
+      <div class="opts">
+        <label class="field">Speed<select id="speed"><option value="0.25">25%</option><option value="0.5">50%</option><option value="0.75">75%</option><option value="1" selected>100%</option><option value="1.25">125%</option><option value="1.5">150%</option></select></label>
+        <label class="field">Hands<select id="hands"><option value="both">Both</option><option value="R">Right only</option><option value="L">Left only</option></select></label>
+        <label class="field">Names<select id="names"><option value="letter">C D E</option><option value="octave">C4 D4 E4</option><option value="solfege">Do Re Mi</option><option value="off">Hide</option></select></label>
+        <label class="field">Sound<select id="sound"><option value="piano">Piano</option><option value="video">Video</option><option value="both">Video + piano</option><option value="mute">Silent</option></select></label>
+        <button class="btn small toggle" id="btnStep" aria-pressed="false" title="Go one note at a time">Step by step</button>
+        <button class="btn small" id="btnMore" aria-expanded="false" aria-controls="more">More</button>
+      </div>
+    </footer>
+    <div id="more" hidden>
+      <label>Note detection <span class="sub" id="sensNote">Fewer notes = cleaner, more notes = catches quiet ones</span>
+        <input type="range" id="sens" min="0" max="1" step="0.05" value="0.5"></label>
+      <label>Left / right hand split: <span id="splitName">C4</span>
+        <input type="range" id="split" min="48" max="72" step="1" value="60"></label>
+      <label style="flex-direction:row;align-items:center;gap:10px"><input type="checkbox" id="say" style="width:20px;height:20px"> Say note names out loud in step-by-step</label>
+      <label style="flex-direction:row;align-items:center;gap:10px"><input type="checkbox" id="loop" style="width:20px;height:20px"> Loop the song</label>
+      <div class="row">
+        <button class="btn small" id="btnMidiOut">Download MIDI</button>
+        <button class="btn small" id="btnPrint">Print note sheet</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<dialog id="libDlg" aria-labelledby="libTitle">
+  <div class="dlg-head"><h3 id="libTitle">My songs</h3><button class="btn small ghost" id="libClose">Close</button></div>
+  <ul class="songs" id="songList"></ul>
+</dialog>
+<div id="toast" role="status" hidden></div>
+<script type="module" src="assets/main.js?v=2"></script>
+</body>
+</html>
